@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { describe, test, afterEach, vi } from 'vitest'
 import { cacheHitPercent, fmt, fmtBytes, fmtDateTime, fmtDuration, fmtShare, fmtTime } from '../../src/client/format'
 import { headlineOf, occupancyPercent } from '../../src/client/headline'
+import { COMPACT_HEADROOM_TOKENS } from '../../src/client/reserve'
 import { type ContextTimeline, type RequestRecord, type ContextBreakdown, type Snapshot, type TokenUsage } from '../../src/shared/types'
 import { anchoredParts, billedParts, officialParts, partsOf, type PartsPart } from '../../src/client/categories'
 import { createContextSettings } from '../../src/client/settings'
@@ -188,6 +189,19 @@ describe('headlineOf reserve', () => {
     const zero = headlineOf(timeline({ contextWindow: 1_000_000, maxOutputTokens: 0 }), null)
     assert.deepEqual(zero.reserve, { threshold: 800_000, headroom: 65_536, output: 0 })
     assert.equal(headlineOf(timeline({ maxOutputTokens: 256_000 }), null).reserve, undefined)
+  })
+
+  test('an effective compaction policy replaces the mirrored defaults; auto opt-out keeps only the output reservation', () => {
+    const data = timeline({
+      contextWindow: 400_000,
+      maxOutputTokens: 32_000,
+      compactionPolicy: { thresholdRatio: 0.9, headroomTokens: 5000, auto: true },
+    })
+    assert.deepEqual(headlineOf(data, null).reserve, { threshold: 360_000, headroom: 5000, output: 32_000, auto: true })
+    const denied = headlineOf({ ...data, compactionPolicy: { thresholdRatio: 0.9, headroomTokens: 5000, auto: false } }, null)
+    assert.deepEqual(denied.reserve, { threshold: 360_000, headroom: 5000, output: 32_000, auto: false })
+    const malformed = headlineOf({ ...data, compactionPolicy: { thresholdRatio: Number.NaN, headroomTokens: -1, auto: true } }, null)
+    assert.deepEqual(malformed.reserve, { threshold: 302_464, headroom: COMPACT_HEADROOM_TOKENS, output: 32_000, auto: true })
   })
 })
 

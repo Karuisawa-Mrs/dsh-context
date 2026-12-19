@@ -78,7 +78,7 @@ export function makeStackedBar(kit: ViewKit): (props: StackedBarProps) => ReactE
     if (reserve !== undefined && win !== undefined) {
       const maskStart = win - reserve.output - reserve.headroom
       const pieces = [
-        { key: 'headroom' as const, label: t('overview.reserveHeadroom'), tokens: reserve.headroom, from: maskStart },
+        ...(reserve.auto === false ? [] : [{ key: 'headroom' as const, label: t('overview.reserveHeadroom'), tokens: reserve.headroom, from: maskStart }]),
         { key: 'output' as const, label: t('overview.reserveOutput'), tokens: reserve.output, from: win - reserve.output },
       ]
       for (const piece of pieces) {
@@ -86,7 +86,7 @@ export function makeStackedBar(kit: ViewKit): (props: StackedBarProps) => ReactE
         const width = trackPct(piece.from + piece.tokens) - left
         if (width > 0) masks.push({ key: piece.key, label: piece.label, tokens: piece.tokens, left, width })
       }
-      triggerDetached = reserve.threshold < maskStart
+      triggerDetached = reserve.auto !== false && reserve.threshold < maskStart
     }
 
     const enterReserve = (key: ReserveMask['key'] | 'trigger') => (): void => {

@@ -7,6 +7,7 @@ import { applyTimeline } from './fold'
 import { createTimelineState, type TimelineState } from './foldState'
 import { buildTimelineHead, buildTimelineView } from './foldWire'
 import { withCost, type CostSource } from './cost'
+import type { CompactionPolicySource } from './compaction'
 
 const surfaceNodeSchema = z.object({
   seq: z.number().int().nonnegative(),
@@ -277,6 +278,11 @@ export const contextTimelineSchema = z.object({
   reasoningEffort: z.string().optional(),
   contextWindow: z.number().optional(),
   maxOutputTokens: z.number().positive().optional(),
+  compactionPolicy: z.object({
+    thresholdRatio: z.number().gt(0).max(1),
+    headroomTokens: z.number().int().nonnegative(),
+    auto: z.boolean(),
+  }).strict().optional(),
   current: currentSchema,
   images: z.number().int().nonnegative().optional(),
   generatedReasoning: z.number().int().nonnegative().optional(),
@@ -315,6 +321,7 @@ export const contextTimelineSchema = z.object({
 }).strict() as unknown as z.ZodType<ContextTimeline>
 
 const timelineStateSchema = z.object({
+  sessionId: z.string().optional(),
   surface: z.array(surfaceNodeSchema),
   assistantReasoning: z.number().int().nonnegative(),
   assistantAnswerTokens: z.number().int().nonnegative(),
@@ -402,22 +409,26 @@ const timelineStateSchema = z.object({
   commandCallsOverflow: z.boolean().optional(),
 }) as unknown as z.ZodType<TimelineState>
 
-export const TIMELINE_STATE_VERSION = 52
+export const TIMELINE_STATE_VERSION = 53
 
 export function createContextTimelineDefinition(
   config: Config,
   slim: () => boolean,
   cost?: CostSource,
+  compactionPolicy?: CompactionPolicySource,
 ): WiredProjection<'contextTimeline', TimelineState> {
   const bounds = resolveBounds(config)
   const headBounds: FoldBounds = { ...bounds, headOnly: true }
-  const view = (state: TimelineState): ContextTimeline =>
-    withCost(cost, slim() ? buildTimelineHead(state) : buildTimelineView(state, bounds))
+  const view = (state: TimelineState): ContextTimeline => {
+    const timeline = withCost(cost, slim() ? buildTimelineHead(state) : buildTimelineView(state, bounds))
+    const policy = compactionPolicy?.read(state)
+    return policy === undefined ? timeline : { ...timeline, compactionPolicy: policy }
+  }
   const definition: WiredProjection<'contextTimeline', TimelineState> = {
     key: 'contextTimeline',
     stateSchema: timelineStateSchema,
     wire: { viewSchema: contextTimelineSchema, view, summary: false },
-    init: () => createTimelineState(),
+    init: (header?: { id: string }) => ({ ...createTimelineState(), ...(header === undefined ? {} : { sessionId: header.id }) }),
     apply: (state: TimelineState, event: SessionEvent) => applyTimeline(state, event as Parameters<typeof applyTimeline>[1], headBounds),
     stateVersion: TIMELINE_STATE_VERSION,
   }

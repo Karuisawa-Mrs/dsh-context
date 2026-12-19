@@ -43,6 +43,6 @@ export function headlineOf(
     officialParts(current, breakdown),
     occupancyTokens !== null && tokens > 0 ? tokens : null,
   )
-  const reserve = reserveGeometry(window, data.maxOutputTokens)
+  const reserve = reserveGeometry(window, data.maxOutputTokens, data.compactionPolicy)
   return { tokens, window, pct, parts, ...(reserve !== undefined ? { reserve } : {}) }
 }

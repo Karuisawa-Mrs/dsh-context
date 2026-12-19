@@ -5,7 +5,7 @@ import type { SessionProjectionMap } from '@deepseek-ai/dsh-session-projection/t
 export interface WiredProjection<K extends keyof SessionProjectionMap, S> {
   key: K
   stateSchema: z.ZodType<S>
-  init(): S
+  init(header?: { id: string }, inheritedEventCount?: number): S
   apply(state: S, event: SessionEvent): S
   wire: {
     viewSchema: z.ZodType<SessionProjectionMap[K]>

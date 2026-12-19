@@ -352,9 +352,11 @@ describe('StackedBar reserve masks', () => {
     assertElementAttribute(m.container, '.lc-stacked', 'class', 'lc-stacked')
     await unhover(line)
     assertElementAttribute(m.container, '.lc-bar-tip', 'class', 'lc-tip lc-bar-tip')
+    await m.update(h(HoverHarness, { parts: [part('user', 100)], max: 1000, reserve: { threshold: 800, headroom: 60, output: 100, auto: false } }))
+    for (const sel of ['.lc-reserve-headroom', '.lc-trigger']) assertElementCount(m.container, sel, 0)
+    assertElementCount(m.container, '.lc-reserve-output', 1)
     await m.unmount()
   })
-
   test('a zero-extent mask is dropped; an output-only reserve renders the rightmost mask alone', async () => {
     const m = await mount(h(HoverHarness, { parts: [part('user', 100)], max: 1000, reserve: { threshold: 1000, headroom: 0, output: 0 } }))
     assertElementCount(m.container, '.lc-reserve', 0)

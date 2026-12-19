@@ -190,6 +190,47 @@ describe('timelineOf', () => {
     assert.equal(droppedScalars.droppedNodes, 0)
   })
 
+  test('compactionPolicy survives the sanitizing slow path only when every field is well formed', () => {
+    const policy = { thresholdRatio: 0.9, headroomTokens: 5000, auto: true }
+    assert.deepEqual(timelineOf({ current: 1, compactionPolicy: policy })?.compactionPolicy, policy)
+    for (const bad of [
+      null, 5, 'x', {},
+      { ...policy, thresholdRatio: 'x' },
+      { ...policy, thresholdRatio: Number.NaN },
+      { ...policy, thresholdRatio: 0 },
+      { ...policy, thresholdRatio: -0.1 },
+      { ...policy, thresholdRatio: 1.1 },
+      { ...policy, headroomTokens: -1 },
+      { ...policy, headroomTokens: 1.5 },
+      { ...policy, headroomTokens: Number.POSITIVE_INFINITY },
+      { ...policy, auto: 'yes' },
+    ]) {
+      const out = timelineOf({ current: 1, compactionPolicy: bad })
+      assert.ok(out !== null)
+      assert.ok(!('compactionPolicy' in out), JSON.stringify(bad))
+    }
+  })
+
+  test('the fast path drops into sanitizing when its compactionPolicy is malformed', () => {
+    const policy = { thresholdRatio: 0.9, headroomTokens: 5000, auto: true }
+    const wire = {
+      ok: true,
+      current: { system: 0, tools: 0, user: 0, inject: 0, skill: 0, assistant: 0, tool: 0, total: 0 },
+      requests: [], events: [], nodes: [], archive: [],
+      compactionPolicy: policy,
+    }
+    assert.equal(timelineOf(wire), wire)
+    for (const bad of [
+      { ...policy, thresholdRatio: -1 },
+      { ...policy, headroomTokens: 1.5 },
+      { ...policy, auto: 'yes' },
+    ]) {
+      const out = timelineOf({ ...wire, compactionPolicy: bad })
+      assert.ok(out !== null && (out as unknown) !== wire)
+      assert.ok(!('compactionPolicy' in out), JSON.stringify(bad))
+    }
+  })
+
   test('lastUser keeps a bounded string; empty or junk drops', () => {
     assert.equal(timelineOf({ current: 1, lastUser: 'fix the flaky spec' })?.lastUser, 'fix the flaky spec')
     assert.equal(timelineOf({ current: 1, lastUser: 'y'.repeat(500) })?.lastUser?.length, 200)

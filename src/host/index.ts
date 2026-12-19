@@ -33,6 +33,7 @@ import { detectHarnessVersion } from './version'
 import { meetsBaseline } from '../shared/version'
 import { createOverviewCache } from './overviewCache'
 import { startFoldWorkerChannel } from './foldWorker'
+import { createCompactionPolicySource } from './compaction'
 
 export const name = 'dsh-context'
 
@@ -60,6 +61,7 @@ export function apply(ctx: Context, config: Config): void {
     return
   }
   const attribution = createToolAttribution(ctx, harnessVersion)
+  const compactionPolicy = createCompactionPolicySource(ctx)
   watchStepIdentity(ctx)
   const gate = createDetailGate(ctx)
   const bounds = resolveBounds(config)
@@ -78,7 +80,7 @@ export function apply(ctx: Context, config: Config): void {
   watchCommandPageChannel(ctx, resolveBounds(config), coldReads)
   const cache = createOverviewCache({ config })
   watchHeadsChannel(ctx, { bounds, coldReads, cost: pricing, cache })
-  gate.retain('contextTimeline', ctx.sessionProjections.register(createContextTimelineDefinition(config, () => gate.live, pricing)))
+  gate.retain('contextTimeline', ctx.sessionProjections.register(createContextTimelineDefinition(config, () => gate.live, pricing, compactionPolicy)))
   gate.retain('contextHeaders', ctx.sessionProjections.register(createContextHeadersDefinition(name => attribution.ownerOf(name))))
   gate.retain('contextActivity', ctx.sessionProjections.register(createContextActivityDefinition()))
   watchTimelineRowSweep(ctx)

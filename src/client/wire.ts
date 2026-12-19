@@ -1,5 +1,5 @@
 import { estimateSystemTokens } from '../shared/estimate'
-import type { ActivityDay, ActivityTally, ContextActivity, ContextBreakdown, ContextHeaders, ContextPressure, ContextTimeline, CostConfidence, CostModelUsage, SystemPromptNode, TimingTotals, TokenUsage, ToolTimingTotals } from '../shared/types'
+import type { ActivityDay, ActivityTally, CompactionPolicyView, ContextActivity, ContextBreakdown, ContextHeaders, ContextPressure, ContextTimeline, CostConfidence, CostModelUsage, SystemPromptNode, TimingTotals, TokenUsage, ToolTimingTotals } from '../shared/types'
 
 import { asRecord } from '../shared/decode'
 import { systemSectionsOf } from '../shared/systemSections'
@@ -188,6 +188,19 @@ function costFastOk(value: unknown): boolean {
   })
 }
 
+function compactionPolicyFastOk(value: unknown): boolean {
+  return value === undefined || compactionPolicyOf(value) !== undefined
+}
+
+function compactionPolicyOf(value: unknown): CompactionPolicyView | undefined {
+  const data = asRecord(value)
+  if (data === null) return undefined
+  if (typeof data.thresholdRatio !== 'number' || !Number.isFinite(data.thresholdRatio) || data.thresholdRatio <= 0 || data.thresholdRatio > 1) return undefined
+  if (typeof data.headroomTokens !== 'number' || !Number.isInteger(data.headroomTokens) || data.headroomTokens < 0) return undefined
+  if (typeof data.auto !== 'boolean') return undefined
+  return { thresholdRatio: data.thresholdRatio, headroomTokens: data.headroomTokens, auto: data.auto }
+}
+
 export function timelineOf(value: unknown): ContextTimeline | null {
   const data = asRecord(value)
   if (data === null) return null
@@ -205,7 +218,8 @@ export function timelineOf(value: unknown): ContextTimeline | null {
     && systemsFastOk(data.systemArchive)
     && timingFastOk(data.timing)
     && costFastOk(data.cost)
-    && costReadFastOk(data.costRead)) {
+    && costReadFastOk(data.costRead)
+    && compactionPolicyFastOk(data.compactionPolicy)) {
     return data as unknown as ContextTimeline
   }
   const safeCurrent: Record<string, unknown> = current !== null && typeof current === 'object' ? current as Record<string, unknown> : {}
@@ -221,6 +235,7 @@ export function timelineOf(value: unknown): ContextTimeline | null {
   const generatedReasoning = optNumOf(data.generatedReasoning)
   const generatedAnswerTokens = optNumOf(data.generatedAnswerTokens)
   const generatedCallTokens = optNumOf(data.generatedCallTokens)
+  const compactionPolicy = compactionPolicyOf(data.compactionPolicy)
   const safe: ContextTimeline = {
     ok: true,
     ...(unsupported !== null ? { unsupported } : {}),
@@ -231,6 +246,7 @@ export function timelineOf(value: unknown): ContextTimeline | null {
     ...(typeof data.maxOutputTokens === 'number' && Number.isFinite(data.maxOutputTokens) && data.maxOutputTokens > 0
       ? { maxOutputTokens: data.maxOutputTokens }
       : {}),
+    ...(compactionPolicy !== undefined ? { compactionPolicy } : {}),
     current: {
       system: numOf(safeCurrent.system),
       tools: numOf(safeCurrent.tools),

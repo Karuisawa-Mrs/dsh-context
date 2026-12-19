@@ -75,15 +75,16 @@ describe('registry contract — the semantics every supported line shares', () =
     }
   })
 
-  test('init tolerates the registry call shape: the header and inherited-count arguments go unobserved', () => {
+  test('init accepts the registry call shape; the timeline keeps the header session id', () => {
     const timelineDef = createContextTimelineDefinition({}, () => false)
     const headersDef = createContextHeadersDefinition()
     const probe = { id: 's-init', cwd: '/tmp' }
-    for (const def of [timelineDef, headersDef]) {
-      const bare = (def.init as () => unknown)()
-      const headed = (def.init as (header: unknown, inheritedEventCount: number) => unknown)(probe, 7)
-      assert.deepEqual(bare, headed, 'the zero-argument init ignores the registry arguments')
-    }
+    const bare = (headersDef.init as () => unknown)()
+    const headed = (headersDef.init as (header: unknown, inheritedEventCount: number) => unknown)(probe, 7)
+    assert.deepEqual(bare, headed, 'the headers unit ignores the registry arguments')
+    assert.doesNotThrow(() => {
+      (timelineDef.init as (header: { id: string }, inheritedEventCount: number) => unknown)(probe, 7)
+    }, 'the timeline init accepts the registry header and inherited-count shape')
     const driver = new RegistryDriver()
     driver.register(createContextTimelineDefinition({}, () => false))
     const session: SessionLike = { seq: 0, header: probe, inheritedEventCount: 7, events: [] }
@@ -97,7 +98,7 @@ describe('registry contract — the semantics every supported line shares', () =
     assert.ok(rows !== undefined, 'checkpoint rows are losslessly JSON-serializable')
     for (const key of ['contextTimeline', 'contextHeaders']) {
       const row = rows[key] as { ver: number; seq: number }
-      assert.equal(row.ver, key === 'contextTimeline' ? 52 : 1, 'the row carries the current state version')
+      assert.equal(row.ver, key === 'contextTimeline' ? 53 : 1, 'the row carries the current state version')
       assert.equal(row.seq, 12)
     }
   })

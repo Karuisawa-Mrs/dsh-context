@@ -540,6 +540,14 @@ describe('reserveGeometry', () => {
     assert.deepEqual(tight, { threshold: 1, headroom: COMPACT_HEADROOM_TOKENS, output: 0 })
     assert.ok(triggerAtOrLeftOfMasks(tight, 65_537))
   })
+
+  test('an effective compaction policy sets the threshold ratio and headroom; auto opt-out keeps the output reservation', () => {
+    assert.deepEqual(reserveGeometry(400_000, 32_000, { thresholdRatio: 0.9, headroomTokens: 5000, auto: true }), { threshold: 360_000, headroom: 5000, output: 32_000, auto: true })
+    assert.deepEqual(reserveGeometry(400_000, 32_000, { thresholdRatio: 0.9, headroomTokens: 5000, auto: false }), { threshold: 360_000, headroom: 5000, output: 32_000, auto: false })
+    const malformed = { thresholdRatio: Number.NaN, headroomTokens: Number.POSITIVE_INFINITY, auto: true }
+    assert.deepEqual(reserveGeometry(400_000, 32_000, malformed), { threshold: 302_464, headroom: COMPACT_HEADROOM_TOKENS, output: 32_000, auto: true })
+    assert.equal(reserveGeometry(5_000, 0, { thresholdRatio: 0.9, headroomTokens: 5000, auto: true }), undefined)
+  })
 })
 })
 

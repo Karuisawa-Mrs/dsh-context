@@ -176,6 +176,7 @@ export type WorkflowTodoStatus = 'pending' | 'in_progress' | 'completed'
 export type WorkflowTeamTaskStatus = WorkflowTodoStatus | 'deleted'
 
 export interface TimelineState {
+  sessionId?: string
   surface: SurfaceNode[]
   sums: Record<Category, number>
   assistantReasoning: number

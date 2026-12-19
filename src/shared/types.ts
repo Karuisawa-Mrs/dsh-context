@@ -245,6 +245,7 @@ export interface Snapshot extends SurfaceNodeWindow {
   reasoningEffort?: string
   contextWindow?: number
   maxOutputTokens?: number
+  compactionPolicy?: CompactionPolicyView
   current: {
     system: number
     tools: number
@@ -407,6 +408,12 @@ export interface FileOpRecord {
 }
 
 export type ContextTimeline = Snapshot
+
+export interface CompactionPolicyView {
+  thresholdRatio: number
+  headroomTokens: number
+  auto: boolean
+}
 
 export interface ContextPressure {
   pressureTokens?: number
