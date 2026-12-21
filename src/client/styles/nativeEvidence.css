@@ -1,0 +1,23 @@
+.lc-native-card { display: flex; flex-direction: column; gap: 8px; }
+.lc-native-note { color: var(--dsw-alias-label-caption); font-size: 12px; line-height: 1.5; }
+.lc-native-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.lc-native-tile { min-width: 0; padding: 7px 9px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 7px; }
+.lc-native-label { color: var(--dsw-alias-label-caption); font-size: 11px; margin-bottom: 2px; }
+.lc-native-value { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.lc-native-section { border-top: 1px solid var(--dsw-alias-border-l2); padding-top: 8px; min-width: 0; }
+.lc-native-section-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; margin-bottom: 5px; }
+.lc-native-muted { color: var(--dsw-alias-label-caption); font-weight: 400; font-size: 12px; }
+.lc-native-mono { font-family: var(--dsw-font-mono, ui-monospace, monospace); font-size: 11px; color: var(--dsw-alias-label-caption); overflow-wrap: anywhere; }
+.lc-native-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.lc-native-chip { border: 1px solid var(--dsw-alias-border-l2); border-radius: 6px; padding: 2px 6px; font-size: 12px; max-width: 100%; overflow-wrap: anywhere; }
+.lc-native-list, .lc-native-plan { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.lc-native-plan { padding-left: 0; }
+.lc-native-row { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: 12px; line-height: 1.5; }
+.lc-native-row-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lc-native-status { flex: none; font-size: 11px; border-radius: 5px; padding: 0 5px; border: 1px solid var(--dsw-alias-border-l2); }
+.lc-native-running { color: var(--dsw-alias-label-primary); }
+.lc-native-done { color: var(--dsw-alias-label-secondary); }
+.lc-native-bad { color: var(--dsw-alias-label-caption); border-style: dashed; }
+.lc-native-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+.lc-native-subagent { display: flex; flex-direction: column; gap: 2px; padding-bottom: 5px; }
+.lc-native-report { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; padding: 6px 8px; border-left: 2px solid var(--dsw-alias-border-l2); max-height: 240px; overflow: auto; }

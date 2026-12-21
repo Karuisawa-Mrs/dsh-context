@@ -50,6 +50,7 @@ import './styles/overview.css'
 import './styles/contextPanel.css'
 import './styles/dateRange.css'
 import './styles/recom.css'
+import './styles/nativeEvidence.css'
 
 const NS = 'dsh-context'
 

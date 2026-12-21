@@ -862,6 +862,22 @@ export const DICT_ZH = {
   'ov.time.m': '{n} 分钟前',
   'ov.time.h': '{n} 小时前',
   'ov.time.d': '{n} 天前',
+  'native.title': '反重力原生观测',
+  'native.readonly': '原生报告 · 只读',
+  'native.note': '以下数据由 Antigravity 自身报告，与 DSH 的 token 估算、计费与费用、DSH 计划模式及 DSH 原生子代理分开统计。',
+  'native.session': '标题 / 原生会话',
+  'native.mode': '原生模式',
+  'native.occupancy': '原生上下文占用',
+  'native.commands': '已宣传的命令',
+  'native.catalog': '原生命令目录',
+  'native.plan': '原生计划',
+  'native.readonlyPlan': '只读 · Antigravity 计划，并非 DSH 计划',
+  'native.tools': '原生工具调用',
+  'native.bridgeTools': '桥接的 DSH 工具（不重复计数）',
+  'native.subagents': '原生子代理',
+  'native.dispatches': '原生命令派发',
+  'native.dispatched': '已派发',
+  'native.reset': '已观察到的原生重置：{count} 次 · 最近原因：{reason}',
 } satisfies Record<string, string>
 
 export type DictKey = keyof typeof DICT_ZH

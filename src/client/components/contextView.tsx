@@ -37,6 +37,8 @@ import { makeCommandPager } from '../commandPages'
 import { useCommandLog } from './useCommandLog'
 import { tallyEntriesOf } from '../tallySort'
 import { makePluginInfo } from './pluginInfo'
+import { makeNativeEvidenceCard } from './nativeEvidence'
+import { nativeEvidenceOf } from '../nativeEvidence'
 import { makeRecomCard } from './recomCard'
 import { makeUpgradeGate } from './upgradeGate'
 import { makeRequestDetail } from './requestDetail'
@@ -129,6 +131,7 @@ export function makeContextView(
   const ContextBrowser = makeContextBrowser(kit, StackedBar, settings)
   const Skeletons = makeCardSkeletons(kit)
   const AgentGraph = makeAgentGraph(ctx, kit, heads)
+  const NativeEvidenceCard = makeNativeEvidenceCard(kit)
   const ErrorBoundary = makeErrorBoundary(t)
 
   function ContextViewBody(props: ContextViewProps): ReactElement {
@@ -139,6 +142,7 @@ export function makeContextView(
     const ensurePart = source.ensurePart
     const cardLink = useStatsCardLink()
     const headers = projectionOf(props, 'contextHeaders', headersOf)
+    const nativeEvidence = projectionOf(props, 'contextNative', nativeEvidenceOf)
     const [selectedSeq, setSelectedSeq] = useState<number | null>(null)
     const [hoveredSeq, setHoveredSeq] = useState<number | null>(null)
     const [hoverTurn, setHoverTurn] = useState<number | null>(null)
@@ -893,6 +897,7 @@ export function makeContextView(
             </div>
           </div>
         )}
+        <NativeEvidenceCard evidence={nativeEvidence} />
         <div className="lc-cols lc-head">
           <StatsTokens {...token.stats} locale={activeLocale} nodes={token.nodes} requests={token.requests} reserve={token.reserve}
             linkKey={cardLink.tokenLink} onLink={cardLink.onTokenHover} />

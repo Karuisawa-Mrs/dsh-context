@@ -9,11 +9,13 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
     contextTimeline: ContextTimeline
     contextHeaders: ContextHeaders
     contextActivity: ContextActivity
+    contextNative: ContextNativeEvidence
   }
   interface SessionProjectionStateMap {
     contextTimeline: TimelineState
     contextHeaders: HeadersState
     contextActivity: ActivityState
+    contextNative: ContextNativeEvidence
   }
 }
 
@@ -76,6 +78,86 @@ export interface ActivityDay {
 
 export interface ContextActivity {
   days: Record<string, ActivityDay>
+}
+
+export interface ContextNativeCommand {
+  name: string
+  description: string
+  argumentHint?: string
+}
+
+export interface ContextNativeStep {
+  content: string
+  status?: string
+  priority?: string | number
+}
+
+export interface ContextNativePlan {
+  turn: number
+  state: 'active' | 'completed' | 'failed' | 'cancelled' | 'stale'
+  revision: number
+  steps: ContextNativeStep[]
+  updatedAt: number
+  nativeSessionId: string
+  stale?: true
+}
+
+export interface ContextNativeOccupancy {
+  used: number
+  size: number
+  observedAt: number
+  nativeSessionId: string
+  generation: number | null
+}
+
+export interface ContextNativeTool {
+  id: string
+  channel: 'native' | 'bridge'
+  name: string
+  title: string
+  kind?: string
+  status: string
+  startedAt?: number
+  finishedAt?: number
+  updatedAt: number
+  nativeSessionId: string
+}
+
+export interface ContextNativeSubagent {
+  id: string
+  title: string
+  status: 'running' | 'done' | 'failed' | 'canceled' | 'interrupted' | 'unknown' | 'inactive'
+  activity?: string
+  summary?: string
+  parentId?: string
+  startedAt?: number
+  updatedAt?: number
+  finishedAt?: number
+  nativeSessionId: string
+}
+
+export interface ContextNativeDispatch {
+  command: string
+  commandId: string
+  observedAt: number
+  nativeSessionId: string
+}
+
+export interface ContextNativeEvidence {
+  v: 1
+  dshSessionId?: string
+  nativeSessionId?: string
+  runtimeEpoch?: number
+  lastObservedAt?: number
+  title?: string
+  mode?: string
+  commands?: { revision: number; runtimeEpoch: number; items: ContextNativeCommand[] }
+  occupancy?: ContextNativeOccupancy
+  plan?: ContextNativePlan
+  tools: ContextNativeTool[]
+  subagents: ContextNativeSubagent[]
+  dispatches: ContextNativeDispatch[]
+  reset: { count: number; reason?: string; observedAt?: number }
 }
 
 export const TOKEN_PART_KEYS = [

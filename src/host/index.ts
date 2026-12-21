@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { createContextActivityDefinition } from './activity'
+import { createContextNativeEvidenceDefinition } from './nativeEvidence'
 import { createCatalogService } from './catalog'
 import { watchVersionChannel } from './versionRoute'
 import { createCostSource } from './cost'
@@ -83,6 +84,7 @@ export function apply(ctx: Context, config: Config): void {
   gate.retain('contextTimeline', ctx.sessionProjections.register(createContextTimelineDefinition(config, () => gate.live, pricing, compactionPolicy)))
   gate.retain('contextHeaders', ctx.sessionProjections.register(createContextHeadersDefinition(name => attribution.ownerOf(name))))
   gate.retain('contextActivity', ctx.sessionProjections.register(createContextActivityDefinition()))
+  gate.retain('contextNative', ctx.sessionProjections.register(createContextNativeEvidenceDefinition()))
   watchTimelineRowSweep(ctx)
   let overview: ReturnType<typeof watchOverviewRoute> | null = null
   let warmTimer: ReturnType<typeof setTimeout> | null = null
@@ -111,7 +113,7 @@ export function apply(ctx: Context, config: Config): void {
 
 export { startFoldWorkerChannel }
 
-export type { Category, ContextEventRecord, RequestRecord, Snapshot, ContextTimeline, SurfaceNode } from '../shared/types'
+export type { Category, ContextEventRecord, RequestRecord, Snapshot, ContextTimeline, SurfaceNode, ContextNativeEvidence } from '../shared/types'
 export type { ActivityDay, ContextActivity, ContextHeaders, HeaderRecord, HeaderTool, ContextTimelineDetail, TimelineCounts, TimelineLast } from '../shared/types'
 export type { PlatformBalance, PlatformBalanceEntry, SkillInfo } from '../shared/types'
 export type { ActivityState } from './activity'

@@ -35,7 +35,7 @@ describe.skipIf(reasons.length > 0)('compat matrix — real dsh sources per base
     }, 60_000)
 
     test('host: all three projection values served through the wire', () => {
-      assert.deepEqual(report.keys, ['contextActivity', 'contextHeaders', 'contextTimeline'])
+      assert.deepEqual(report.keys, ['contextActivity', 'contextHeaders', 'contextNative', 'contextTimeline'])
     })
 
     test('host: checkpoint rows pass the tag\'s lossless-JSON cache-write gate', () => {
