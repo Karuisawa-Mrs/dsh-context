@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { createElement as h } from 'react'
 import { describe, test } from 'vitest'
-import { hasNativeEvidence, nativeEvidenceOf, nativeOccupancyPercent } from '../../src/client/nativeEvidence'
+import { formatNativeDuration, hasNativeEvidence, nativeEvidenceOf, nativeExecutedCommands, nativeFileOps, nativeOccupancyPercent } from '../../src/client/nativeEvidence'
 import { makeNativeEvidenceCard } from '../../src/client/components/nativeEvidence'
 import type { ContextNativeEvidence } from '../../src/shared/types'
 import { DICTS } from '../../src/client/i18n'
@@ -87,5 +87,64 @@ describe('client native evidence', () => {
       assert.equal(typeof dict['native.reset'], 'string')
     }
     assert.equal(DICTS.zh['native.title'], '反重力原生观测')
+  })
+
+  test('renders reconciled occupancy, turn metrics, compactions, file ops, commands, swarm and unknown statuses', async () => {
+    assert.equal(formatNativeDuration(0), '0ms')
+    assert.equal(formatNativeDuration(240), '240ms')
+    assert.equal(formatNativeDuration(1550), '1.6s')
+    const rich: ContextNativeEvidence = {
+      ...evidence,
+      occupancy: { ...evidence.occupancy!, reconciled: true, postCompact: true, model: 'claude-opus-5-5' },
+      tools: [
+        { ...evidence.tools[0], error: 'boom', fileOp: { action: 'read', path: 'src/a.ts', lines: 5 } },
+        { ...evidence.tools[1], status: 'custom_status', command: { cmd: 'pnpm test' } },
+      ],
+      subagents: [{ ...evidence.subagents[0], role: 'reviewer', model: 'gemini-4-neon' }],
+      turnMetrics: [{ turn: 1, durationMs: 1500, ttftMs: 250, nativeToolCount: 1, bridgeToolCount: 1, outcome: 'completed', observedAt: 1_760_000_000_000, nativeSessionId: 'native-1' }],
+      compactions: [
+        { preTokens: 90000, postTokens: 6400, trigger: 'manual', observedAt: 1_760_000_000_000, nativeSessionId: 'native-1' },
+        { postTokens: 3200, trigger: 'auto', observedAt: 1_760_000_000_001, nativeSessionId: 'native-1' },
+      ],
+      swarm: {
+        title: 'Audit', status: 'active',
+        members: [{ name: 'w1', role: 'coder', state: 'working' }, { name: 'w2', state: 'idle' }],
+        recentMessages: [{ from: 'w1', text: 'Working' }],
+        observedAt: 1_760_000_000_000, nativeSessionId: 'native-1',
+      },
+    }
+    assert.equal(nativeFileOps(rich.tools).length, 1)
+    assert.equal(nativeExecutedCommands(rich.tools).length, 1)
+    assert.equal(hasNativeEvidence({ v: 1, tools: [], subagents: [], dispatches: [], turnMetrics: rich.turnMetrics, reset: { count: 0 } }), true)
+    assert.equal(hasNativeEvidence({ v: 1, tools: [], subagents: [], dispatches: [], compactions: rich.compactions, reset: { count: 0 } }), true)
+    assert.equal(hasNativeEvidence({ v: 1, tools: [], subagents: [], dispatches: [], swarm: rich.swarm, reset: { count: 0 } }), true)
+
+    const Card = makeNativeEvidenceCard(makeKit('en'))
+    const mounted = await mount(h(Card, { evidence: rich }))
+    assertTextIncludesAll(text(mounted.container), [
+      'Reconciled', 'Post-compact', 'claude-opus-5-5', 'Turn metrics', '1.5s', '250ms',
+      'Native compactions', 'Manual', 'Auto', 'File operations', 'src/a.ts',
+      'Executed commands', 'pnpm test', 'Native swarm', 'Audit', 'w1', 'coder', 'Working',
+      'reviewer', 'gemini-4-neon', 'custom_status',
+    ])
+    // Metrics without ttftMs and swarm without title/messages.
+    await mounted.update(h(Card, {
+      evidence: {
+        ...rich,
+        occupancy: { ...evidence.occupancy!, reconciled: false, postCompact: false, model: 'm-only' },
+        turnMetrics: [{ ...rich.turnMetrics![0], ttftMs: undefined }],
+        swarm: { status: 'idle', members: [{ name: 'solo', state: 'idle' }], observedAt: 1, nativeSessionId: 'native-1' },
+      },
+    }))
+    assertTextIncludesAll(text(mounted.container), ['m-only', 'solo', 'idle'])
+    // Occupancy with reconciled only (no postCompact, no model) and postCompact only.
+    await mounted.update(h(Card, { evidence: { ...evidence, occupancy: { ...evidence.occupancy!, reconciled: true } } }))
+    assertTextIncludesAll(text(mounted.container), ['Reconciled'])
+    await mounted.update(h(Card, { evidence: { ...evidence, occupancy: { ...evidence.occupancy!, postCompact: true } } }))
+    assertTextIncludesAll(text(mounted.container), ['Post-compact'])
+    // Swarm with empty recentMessages array.
+    await mounted.update(h(Card, { evidence: { ...evidence, swarm: { status: 'completed', members: [], recentMessages: [], observedAt: 1, nativeSessionId: 'native-1' } } }))
+    assertTextIncludesAll(text(mounted.container), ['completed'])
+    await mounted.unmount()
   })
 })

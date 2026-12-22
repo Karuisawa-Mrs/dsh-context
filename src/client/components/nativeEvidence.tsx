@@ -1,8 +1,29 @@
 import type { ReactElement, ReactNode } from 'react'
 import type { ContextNativeEvidence } from '../../shared/types'
-import { hasNativeEvidence, nativeOccupancyPercent } from '../nativeEvidence'
+import { formatNativeDuration, hasNativeEvidence, nativeExecutedCommands, nativeFileOps, nativeOccupancyPercent } from '../nativeEvidence'
 import { IconFlatList } from '../primitives'
 import type { ViewKit } from '../viewkit'
+
+const STATUS_KEYS: Readonly<Record<string, string>> = {
+  running: 'native.status.running',
+  active: 'native.status.active',
+  completed: 'native.status.completed',
+  done: 'native.status.done',
+  failed: 'native.status.failed',
+  cancelled: 'native.status.cancelled',
+  canceled: 'native.status.canceled',
+  interrupted: 'native.status.interrupted',
+  pending: 'native.status.pending',
+  stale: 'native.status.stale',
+  idle: 'native.status.idle',
+  unknown: 'native.status.unknown',
+  inactive: 'native.status.inactive',
+}
+
+const TRIGGER_KEYS = {
+  manual: 'native.trigger.manual',
+  auto: 'native.trigger.auto',
+} as const
 
 function statusClass(status: string): string {
   if (status === 'running' || status === 'active') return 'lc-native-status lc-native-running'
@@ -13,6 +34,10 @@ function statusClass(status: string): string {
 
 export function makeNativeEvidenceCard(kit: ViewKit): (props: { evidence: ContextNativeEvidence | null }) => ReactElement | null {
   const { t, fmt, fmtTime } = kit
+  const statusLabel = (status: string): string => {
+    const key = Object.hasOwn(STATUS_KEYS, status) ? STATUS_KEYS[status] : undefined
+    return key ? t(key) : status
+  }
   function NativeEvidenceCard({ evidence }: { evidence: ContextNativeEvidence | null }): ReactElement | null {
     if (!hasNativeEvidence(evidence) || evidence === null) return null
     const label = (key: string, value: ReactNode): ReactElement => (
@@ -23,10 +48,14 @@ export function makeNativeEvidenceCard(kit: ViewKit): (props: { evidence: Contex
     )
     const nativeTools = evidence.tools.filter(tool => tool.channel === 'native')
     const bridgeTools = evidence.tools.filter(tool => tool.channel === 'bridge')
+    const fileOps = nativeFileOps(evidence.tools)
+    const commands = nativeExecutedCommands(evidence.tools)
+    const latestMetrics = evidence.turnMetrics?.[evidence.turnMetrics.length - 1]
+    const occupancyPct = evidence.occupancy ? nativeOccupancyPercent(evidence.occupancy) : 0
     const toolRow = (tool: ContextNativeEvidence['tools'][number]): ReactElement => (
       <li key={`${tool.channel}:${tool.id}`} className="lc-native-row">
-        <span className={statusClass(tool.status)}>{tool.status}</span>
-        <span className="lc-native-row-main" title={tool.title}>{tool.title}</span>
+        <span className={statusClass(tool.status)}>{statusLabel(tool.status)}</span>
+        <span className="lc-native-row-main" title={tool.error ?? tool.title}>{tool.title}</span>
         <span className="lc-native-mono" title={tool.id}>{tool.id}</span>
       </li>
     )
@@ -41,10 +70,76 @@ export function makeNativeEvidenceCard(kit: ViewKit): (props: { evidence: Contex
           {label('native.session', evidence.title ?? evidence.nativeSessionId ?? '—')}
           {label('native.mode', evidence.mode ?? '—')}
           {evidence.occupancy
-            ? label('native.occupancy', `${fmt(evidence.occupancy.used)} / ${fmt(evidence.occupancy.size)} · ${nativeOccupancyPercent(evidence.occupancy)}% · ${fmtTime(evidence.occupancy.observedAt)}`)
+            ? label('native.occupancy', (
+              <div>
+                <div>
+                  {`${fmt(evidence.occupancy.used)} / ${fmt(evidence.occupancy.size)} · ${occupancyPct}% · ${fmtTime(evidence.occupancy.observedAt)}`}
+                </div>
+                <div className="lc-native-bar" aria-hidden="true">
+                  <div className="lc-native-bar-fill" style={{ width: `${occupancyPct}%` }} />
+                </div>
+                {evidence.occupancy.reconciled || evidence.occupancy.postCompact || evidence.occupancy.model
+                  ? (
+                    <div className="lc-native-chips lc-native-meta">
+                      {evidence.occupancy.reconciled ? <span className="lc-native-pill">{t('native.reconciled')}</span> : null}
+                      {evidence.occupancy.postCompact ? <span className="lc-native-pill">{t('native.postCompact')}</span> : null}
+                      {evidence.occupancy.model ? <span className="lc-native-mono">{evidence.occupancy.model}</span> : null}
+                    </div>
+                  )
+                  : null}
+              </div>
+            ))
             : label('native.occupancy', '—')}
           {label('native.commands', evidence.commands ? evidence.commands.items.map(item => `/${item.name}`).join(' ') || '—' : '—')}
         </div>
+        {latestMetrics
+          ? (
+            <div className="lc-native-section">
+              <div className="lc-native-section-title">
+                {t('native.turnMetrics')}
+                <span className={statusClass(latestMetrics.outcome)}>{statusLabel(latestMetrics.outcome)}</span>
+              </div>
+              <div className="lc-native-note">
+                {latestMetrics.ttftMs !== undefined
+                  ? t('native.metricsSummary', {
+                    duration: formatNativeDuration(latestMetrics.durationMs),
+                    ttft: formatNativeDuration(latestMetrics.ttftMs),
+                    tools: String(latestMetrics.nativeToolCount + latestMetrics.bridgeToolCount),
+                    native: String(latestMetrics.nativeToolCount),
+                    bridge: String(latestMetrics.bridgeToolCount),
+                  })
+                  : t('native.metricsNoTtft', {
+                    duration: formatNativeDuration(latestMetrics.durationMs),
+                    tools: String(latestMetrics.nativeToolCount + latestMetrics.bridgeToolCount),
+                    native: String(latestMetrics.nativeToolCount),
+                    bridge: String(latestMetrics.bridgeToolCount),
+                  })}
+              </div>
+            </div>
+          )
+          : null}
+        {evidence.compactions && evidence.compactions.length > 0
+          ? (
+            <div className="lc-native-section">
+              <div className="lc-native-section-title">{t('native.compactions')}</div>
+              <ul className="lc-native-list">
+                {evidence.compactions.map((item, index) => (
+                  <li key={`${item.observedAt}:${index}`} className="lc-native-row">
+                    <span className="lc-native-status">{t(TRIGGER_KEYS[item.trigger])}</span>
+                    <span className="lc-native-row-main">
+                      {t('native.compactionRow', {
+                        trigger: t(TRIGGER_KEYS[item.trigger]),
+                        pre: item.preTokens !== undefined ? fmt(item.preTokens) : '—',
+                        post: fmt(item.postTokens),
+                      })}
+                    </span>
+                    <span className="lc-native-muted">{fmtTime(item.observedAt)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )
+          : null}
         {evidence.commands && evidence.commands.items.length > 0
           ? (
             <div className="lc-native-section">
@@ -64,13 +159,13 @@ export function makeNativeEvidenceCard(kit: ViewKit): (props: { evidence: Contex
             <div className="lc-native-section">
               <div className="lc-native-section-title">
                 {t('native.plan')}
-                <span className={statusClass(evidence.plan.state === 'stale' ? 'interrupted' : evidence.plan.state)}>{evidence.plan.state}</span>
+                <span className={statusClass(evidence.plan.state === 'stale' ? 'interrupted' : evidence.plan.state)}>{statusLabel(evidence.plan.state)}</span>
                 <span className="lc-native-muted">{t('native.readonlyPlan')}</span>
               </div>
               <ol className="lc-native-plan">
                 {evidence.plan.steps.map((step, index) => (
                   <li key={`${evidence.plan?.turn}:${index}:${step.content}`} className="lc-native-row">
-                    <span className={statusClass(step.status ?? 'pending')}>{step.status ?? 'pending'}</span>
+                    <span className={statusClass(step.status ?? 'pending')}>{statusLabel(step.status ?? 'pending')}</span>
                     <span className="lc-native-row-main">{step.content}</span>
                   </li>
                 ))}
@@ -92,6 +187,68 @@ export function makeNativeEvidenceCard(kit: ViewKit): (props: { evidence: Contex
             </div>
           )
           : null}
+        {fileOps.length > 0
+          ? (
+            <details className="lc-native-section lc-native-details">
+              <summary className="lc-native-section-title">{t('native.fileOps')} <span className="lc-native-muted">{fileOps.length}</span></summary>
+              <ul className="lc-native-list">
+                {fileOps.map(item => (
+                  <li key={item.id} className="lc-native-row">
+                    <span className={statusClass(item.status)}>{item.fileOp.action}</span>
+                    <span className="lc-native-mono lc-native-row-main">{item.fileOp.path}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )
+          : null}
+        {commands.length > 0
+          ? (
+            <details className="lc-native-section lc-native-details">
+              <summary className="lc-native-section-title">{t('native.executedCommands')} <span className="lc-native-muted">{commands.length}</span></summary>
+              <ul className="lc-native-list">
+                {commands.map(item => (
+                  <li key={item.id} className="lc-native-row">
+                    <span className={statusClass(item.status)}>{statusLabel(item.status)}</span>
+                    <span className="lc-native-mono lc-native-row-main">{item.command.cmd}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )
+          : null}
+        {evidence.swarm
+          ? (
+            <div className="lc-native-section">
+              <div className="lc-native-section-title">
+                {t('native.swarm')}
+                <span className={statusClass(evidence.swarm.status)}>{statusLabel(evidence.swarm.status)}</span>
+                {evidence.swarm.title ? <span className="lc-native-muted">{evidence.swarm.title}</span> : null}
+              </div>
+              <div className="lc-native-chips">
+                {evidence.swarm.members.map(member => (
+                  <span key={member.name} className="lc-native-chip">
+                    <span>{member.name}</span>
+                    {member.role ? <span className="lc-native-muted">{` · ${member.role}`}</span> : null}
+                    <span className="lc-native-mono">{` (${member.state})`}</span>
+                  </span>
+                ))}
+              </div>
+              {evidence.swarm.recentMessages && evidence.swarm.recentMessages.length > 0
+                ? (
+                  <ul className="lc-native-list lc-native-meta">
+                    {evidence.swarm.recentMessages.map((msg, index) => (
+                      <li key={`${msg.from}:${index}`} className="lc-native-row">
+                        <span className="lc-native-mono">{msg.from}</span>
+                        <span className="lc-native-row-main">{msg.text}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )
+                : null}
+            </div>
+          )
+          : null}
         {evidence.subagents.length > 0
           ? (
             <div className="lc-native-section">
@@ -100,8 +257,12 @@ export function makeNativeEvidenceCard(kit: ViewKit): (props: { evidence: Contex
                 {evidence.subagents.map(row => (
                   <li key={row.id} className="lc-native-subagent">
                     <div className="lc-native-row">
-                      <span className={statusClass(row.status)}>{row.status}</span>
-                      <span className="lc-native-row-main">{row.title}</span>
+                      <span className={statusClass(row.status)}>{statusLabel(row.status)}</span>
+                      <span className="lc-native-row-main">
+                        {row.title}
+                        {row.role ? <span className="lc-native-muted">{` · ${row.role}`}</span> : null}
+                        {row.model ? <span className="lc-native-mono">{` · ${row.model}`}</span> : null}
+                      </span>
                       <span className="lc-native-mono">{row.id}</span>
                     </div>
                     {row.activity ? <div className="lc-native-muted">{row.activity}</div> : null}
@@ -129,7 +290,7 @@ export function makeNativeEvidenceCard(kit: ViewKit): (props: { evidence: Contex
           )
           : null}
         {evidence.reset.count
-          ? <div className="lc-native-note">{t('native.reset', { count: String(evidence.reset.count), reason: evidence.reset.reason ?? '—' })}</div>
+          ? <div className="lc-native-reset">{t('native.reset', { count: String(evidence.reset.count), reason: evidence.reset.reason ?? '—' })}</div>
           : null}
       </div>
     )

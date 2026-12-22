@@ -108,6 +108,22 @@ export interface ContextNativeOccupancy {
   observedAt: number
   nativeSessionId: string
   generation: number | null
+  reconciled?: boolean
+  postCompact?: boolean
+  model?: string
+}
+
+export interface ContextNativeFileOp {
+  action: 'read' | 'edit' | 'write' | 'delete'
+  path: string
+  lines?: number
+}
+
+export interface ContextNativeToolCommand {
+  cmd: string
+  cwd?: string
+  exitCode?: number
+  isDaemon?: boolean
 }
 
 export interface ContextNativeTool {
@@ -117,6 +133,10 @@ export interface ContextNativeTool {
   title: string
   kind?: string
   status: string
+  serverName?: string
+  error?: string
+  fileOp?: ContextNativeFileOp
+  command?: ContextNativeToolCommand
   startedAt?: number
   finishedAt?: number
   updatedAt: number
@@ -125,14 +145,63 @@ export interface ContextNativeTool {
 
 export interface ContextNativeSubagent {
   id: string
+  source?: 'acp' | 'registry' | 'swarm'
   title: string
   status: 'running' | 'done' | 'failed' | 'canceled' | 'interrupted' | 'unknown' | 'inactive'
   activity?: string
   summary?: string
+  role?: string
+  model?: string
   parentId?: string
   startedAt?: number
   updatedAt?: number
   finishedAt?: number
+  nativeSessionId: string
+}
+
+export interface ContextNativeTurnMetrics {
+  turn: number
+  durationMs: number
+  ttftMs?: number
+  toolMs?: number
+  nativeToolCount: number
+  bridgeToolCount: number
+  outcome: 'completed' | 'failed' | 'cancelled'
+  model?: string
+  effort?: string
+  observedAt: number
+  nativeSessionId: string
+}
+
+export interface ContextNativeCompaction {
+  preTokens?: number
+  postTokens: number
+  summaryTokens?: number
+  size?: number
+  trigger: 'manual' | 'auto'
+  observedAt: number
+  nativeSessionId: string
+}
+
+export interface ContextNativeSwarmMember {
+  name: string
+  model?: string
+  state: string
+  role?: string
+}
+
+export interface ContextNativeSwarmMessage {
+  from: string
+  text: string
+  at?: number
+}
+
+export interface ContextNativeSwarm {
+  title?: string
+  status: 'active' | 'idle' | 'completed'
+  members: ContextNativeSwarmMember[]
+  recentMessages?: ContextNativeSwarmMessage[]
+  observedAt: number
   nativeSessionId: string
 }
 
@@ -157,6 +226,9 @@ export interface ContextNativeEvidence {
   tools: ContextNativeTool[]
   subagents: ContextNativeSubagent[]
   dispatches: ContextNativeDispatch[]
+  turnMetrics?: ContextNativeTurnMetrics[]
+  compactions?: ContextNativeCompaction[]
+  swarm?: ContextNativeSwarm
   reset: { count: number; reason?: string; observedAt?: number }
 }
 

@@ -345,4 +345,107 @@ describe('contextNative evidence projection', () => {
     const staleTurn = observation('plan', { turn: 1, state: 'active', revision: 9, steps: [{ content: 'Older' }] })
     assert.equal(applyNativeEvidence(activePlan, staleTurn), activePlan)
   })
+
+  test('enriched tool, occupancy, subagent, turn-metrics, compaction and swarm fields fold cleanly with strict validation', () => {
+    const rich = fold([
+      observation('occupancy', { occupancy: { used: 4200, size: 200000, reconciled: true, postCompact: true, model: 'claude-opus-5-5' } }),
+      observation('tool', {
+        tool: {
+          id: 't-file', channel: 'native', tool: 'read_file', title: 'Read', status: 'running',
+          serverName: 'dsh-tools', error: 'warn', fileOp: { action: 'read', path: 'src/a.ts', lines: 12 },
+          command: { cmd: 'npm test', cwd: 'repo', exitCode: 0, isDaemon: false },
+        },
+      }),
+      observation('tool', { tool: { id: 't-min', channel: 'native', tool: 'write_file', title: 'Write', status: 'running', fileOp: { action: 'write', path: 'src/b.ts' }, command: { cmd: 'ls' } } }),
+      observation('tool', { tool: { id: 't-bad', channel: 'native', tool: 'x', title: 'Bad', status: 'running', fileOp: { action: 'bogus', path: 'x' }, command: { cmd: '' } } }),
+      observation('subagents', { subagents: [{ id: 's-reg', source: 'registry', title: 'Worker', status: 'running', role: 'reviewer', model: 'gemini-4-neon' }] }),
+      observation('turn-metrics', { turn: 1, durationMs: 1500, ttftMs: 200, toolMs: 400, nativeToolCount: 1, bridgeToolCount: 2, outcome: 'completed', model: 'gemini-4-neon', effort: 'high' }),
+      observation('turn-metrics', { turn: 2, durationMs: 500, nativeToolCount: 0, bridgeToolCount: 0, outcome: 'failed' }),
+      observation('compaction', { preTokens: 90000, postTokens: 4200, summaryTokens: 1200, size: 200000, trigger: 'manual' }),
+      observation('compaction', { postTokens: 3000, trigger: 'auto', size: 0 }),
+      observation('swarm', {
+        title: 'Refactor', status: 'active',
+        members: [{ name: 'w1', state: 'working', role: 'coder', model: 'gemini-4-neon' }, { name: 'w2', state: 'idle' }],
+        recentMessages: [{ from: 'w1', text: 'Started', at: BASE_TIME }, { from: 'w2', text: 'Ready' }],
+      }),
+    ])
+    assert.equal(contextNativeSchema.safeParse(rich).success, true)
+    assert.equal(rich.occupancy?.reconciled, true)
+    assert.equal(rich.occupancy?.postCompact, true)
+    assert.equal(rich.occupancy?.model, 'claude-opus-5-5')
+    const fileTool = rich.tools.find(t => t.id === 't-file')
+    assert.deepEqual(fileTool?.fileOp, { action: 'read', path: 'src/a.ts', lines: 12 })
+    assert.deepEqual(fileTool?.command, { cmd: 'npm test', cwd: 'repo', exitCode: 0, isDaemon: false })
+    assert.equal(fileTool?.serverName, 'dsh-tools')
+    assert.equal(fileTool?.error, 'warn')
+    // Duplicate same enriched tool update is a no-op reference equality.
+    const dup = applyNativeEvidence(rich, observation('tool', {
+      tool: {
+        id: 't-file', channel: 'native', tool: 'read_file', title: 'Read', status: 'running',
+        serverName: 'dsh-tools', error: 'warn', fileOp: { action: 'read', path: 'src/a.ts', lines: 12 },
+        command: { cmd: 'npm test', cwd: 'repo', exitCode: 0, isDaemon: false },
+      },
+    }))
+    assert.equal(dup, rich)
+    assert.equal(rich.tools.find(t => t.id === 't-bad')?.fileOp, undefined)
+    assert.equal(rich.tools.find(t => t.id === 't-bad')?.command, undefined)
+    assert.equal(rich.subagents.find(s => s.id === 's-reg')?.source, 'registry')
+    assert.equal(rich.subagents.find(s => s.id === 's-reg')?.role, 'reviewer')
+    assert.equal(rich.subagents.find(s => s.id === 's-reg')?.model, 'gemini-4-neon')
+    // Subagent without source omits it; updating a sourced subagent without source keeps old.source.
+    const noSource = applyNativeEvidence(rich, observation('subagents', {
+      subagents: [
+        { id: 's-none', title: 'Plain', status: 'running' },
+        { id: 's-reg', title: 'Worker', status: 'running' },
+      ],
+    }))
+    assert.equal(noSource.subagents.find(s => s.id === 's-none')?.source, undefined)
+    assert.equal(noSource.subagents.find(s => s.id === 's-reg')?.source, 'registry')
+    assert.equal(rich.turnMetrics?.length, 2)
+    assert.equal(rich.turnMetrics?.[0]?.ttftMs, 200)
+    assert.equal(rich.turnMetrics?.[1]?.ttftMs, undefined)
+    assert.equal(rich.compactions?.length, 2)
+    assert.equal(rich.compactions?.[0]?.preTokens, 90000)
+    assert.equal(rich.compactions?.[1]?.size, undefined)
+    assert.equal(rich.swarm?.status, 'active')
+    assert.equal(rich.swarm?.members.length, 2)
+    assert.equal(rich.swarm?.recentMessages?.length, 2)
+
+    // Minimal swarm without title/recentMessages, plus reset marking swarm idle.
+    const minSwarm = applyNativeEvidence(rich, observation('swarm', { status: 'completed', members: [{ name: 'w1', state: 'done' }] }))
+    assert.equal(minSwarm.swarm?.title, undefined)
+    assert.equal(minSwarm.swarm?.recentMessages, undefined)
+    const afterReset = applyNativeEvidence(minSwarm, observation('reset', { reason: 'lost' }, { nativeSessionId: null, generation: null }))
+    assert.equal(afterReset.swarm?.status, 'idle')
+    assert.equal(afterReset.turnMetrics?.length, 2)
+    assert.equal(afterReset.compactions?.length, 2)
+
+    // Invalid payloads leave state untouched.
+    for (const bad of [
+      observation('turn-metrics', { turn: 0, durationMs: 1, nativeToolCount: 0, bridgeToolCount: 0, outcome: 'completed' }),
+      observation('compaction', { postTokens: -1, trigger: 'manual' }),
+      observation('swarm', { status: 'bogus', members: [] }),
+      observation('swarm', { status: 'active', members: [null] }),
+      observation('swarm', { status: 'active', members: [{ name: '', state: 'idle' }] }),
+      observation('swarm', { status: 'active', members: [], recentMessages: [null] }),
+      observation('swarm', { status: 'active', members: [], recentMessages: [{ from: '', text: 'x' }] }),
+    ]) {
+      assert.equal(applyNativeEvidence(rich, bad), rich)
+    }
+    const freshEmpty = emptyNativeEvidence()
+    const anonymous = { nativeSessionId: null, generation: null }
+    for (const orphaned of [
+      observation('turn-metrics', { turn: 1, durationMs: 1, nativeToolCount: 0, bridgeToolCount: 0, outcome: 'completed' }, anonymous),
+      observation('compaction', { postTokens: 1, trigger: 'manual' }, anonymous),
+      observation('swarm', { status: 'active', members: [] }, anonymous),
+    ]) {
+      assert.equal(applyNativeEvidence(freshEmpty, orphaned), freshEmpty)
+    }
+    // Invalid optional sub-objects in tool/fileOp/command return undefined cleanly.
+    const badSub = applyNativeEvidence(emptyNativeEvidence('dsh-1'), observation('tool', {
+      tool: { id: 'sub', channel: 'native', tool: 'x', title: 'X', status: 'running', fileOp: 'bad', command: 42 },
+    }))
+    assert.equal(badSub.tools[0]?.fileOp, undefined)
+    assert.equal(badSub.tools[0]?.command, undefined)
+  })
 })

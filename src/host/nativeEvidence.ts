@@ -3,13 +3,20 @@ import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { WiredProjection } from './projection'
 import type {
   ContextNativeCommand,
+  ContextNativeCompaction,
   ContextNativeDispatch,
   ContextNativeEvidence,
+  ContextNativeFileOp,
   ContextNativeOccupancy,
   ContextNativePlan,
   ContextNativeStep,
   ContextNativeSubagent,
+  ContextNativeSwarm,
+  ContextNativeSwarmMember,
+  ContextNativeSwarmMessage,
   ContextNativeTool,
+  ContextNativeToolCommand,
+  ContextNativeTurnMetrics,
 } from '../shared/types'
 
 export const NATIVE_OBSERVATION_RECORD_TYPE = 'plugin:dsh-plugin-antigravity/native-observation'
@@ -18,12 +25,20 @@ export const NATIVE_EVIDENCE_STATE_VERSION = 1
 const MAX_TOOLS = 256
 const MAX_SUBAGENTS = 128
 const MAX_DISPATCHES = 32
+const MAX_TURN_METRICS = 32
+const MAX_COMPACTIONS = 16
+const MAX_SWARM_MEMBERS = 64
+const MAX_SWARM_MESSAGES = 12
 const MAX_COMMANDS = 256
 const MAX_STEPS = 100
 const MAX_TEXT = 4000
 const MAX_LABEL = 300
 
 type Status = ContextNativeSubagent['status']
+const SUBAGENT_SOURCES = ['acp', 'registry', 'swarm'] as const
+const FILE_OP_ACTIONS = ['read', 'edit', 'write', 'delete'] as const
+const SWARM_STATUSES = ['active', 'idle', 'completed'] as const
+const TURN_OUTCOMES = ['completed', 'failed', 'cancelled'] as const
 const SUBAGENT_STATUSES: readonly Status[] = ['running', 'done', 'failed', 'canceled', 'interrupted', 'unknown', 'inactive']
 const TERMINAL_SUBAGENT = new Set<Status>(['done', 'failed', 'canceled', 'interrupted', 'unknown', 'inactive'])
 const TERMINAL_TOOL = new Set(['completed', 'done', 'failed', 'cancelled', 'canceled', 'interrupted', 'unknown'])
@@ -62,6 +77,7 @@ function clearNative(state: ContextNativeEvidence, bumpReset: boolean, reason: s
   const tools = state.tools.map(tool => TERMINAL_TOOL.has(tool.status) ? tool : { ...tool, status: 'interrupted', finishedAt: observedAt, updatedAt: observedAt })
   const subagents = state.subagents.map(row => TERMINAL_SUBAGENT.has(row.status) ? row : { ...row, status: 'interrupted' as const, finishedAt: observedAt, updatedAt: observedAt })
   const plan = state.plan?.state === 'active' ? { ...state.plan, state: 'stale' as const, stale: true as const, updatedAt: observedAt } : state.plan
+  const swarm = state.swarm ? { ...state.swarm, status: 'idle' as const } : undefined
   return {
     v: 1,
     dshSessionId: state.dshSessionId,
@@ -72,6 +88,9 @@ function clearNative(state: ContextNativeEvidence, bumpReset: boolean, reason: s
     tools,
     subagents,
     dispatches: state.dispatches,
+    ...(state.turnMetrics ? { turnMetrics: state.turnMetrics } : {}),
+    ...(state.compactions ? { compactions: state.compactions } : {}),
+    ...(swarm ? { swarm } : {}),
     reset: {
       count: state.reset.count + (bumpReset ? 1 : 0),
       reason,
@@ -167,6 +186,30 @@ function observePlan(
   return { ...state, plan }
 }
 
+function fileOpOf(value: unknown): ContextNativeFileOp | undefined {
+  if (!isRecord(value)) return undefined
+  const action = value.action
+  const filePath = textOf(value.path, 500)
+  if (!filePath || !FILE_OP_ACTIONS.includes(action as ContextNativeFileOp['action'])) return undefined
+  const lines = integer(value.lines)
+  return { action: action as ContextNativeFileOp['action'], path: filePath, ...(lines !== undefined ? { lines } : {}) }
+}
+
+function toolCommandOf(value: unknown): ContextNativeToolCommand | undefined {
+  if (!isRecord(value)) return undefined
+  const cmd = textOf(value.cmd, 500)
+  if (!cmd) return undefined
+  const cwd = textOf(value.cwd, 500)
+  const exitCode = typeof value.exitCode === 'number' && Number.isSafeInteger(value.exitCode) ? value.exitCode : undefined
+  const isDaemon = typeof value.isDaemon === 'boolean' ? value.isDaemon : undefined
+  return {
+    cmd,
+    ...(cwd ? { cwd } : {}),
+    ...(exitCode !== undefined ? { exitCode } : {}),
+    ...(isDaemon !== undefined ? { isDaemon } : {}),
+  }
+}
+
 function observeTool(
   state: ContextNativeEvidence, data: Record<string, unknown>, nativeSessionId: string, observedAt: number,
 ): ContextNativeEvidence {
@@ -180,6 +223,10 @@ function observeTool(
   const previous = state.tools.find(tool => tool.id === id && tool.channel === channel)
   const title = textOf(raw.title, 160) ?? previous?.title ?? name
   const kind = textOf(raw.kind, 160) ?? previous?.kind
+  const serverName = textOf(raw.serverName, 128) ?? previous?.serverName
+  const error = textOf(raw.error, 500) ?? previous?.error
+  const fileOp = fileOpOf(raw.fileOp) ?? previous?.fileOp
+  const command = toolCommandOf(raw.command) ?? previous?.command
   const startedAt = nonNegative(raw.startedAt) ?? previous?.startedAt ?? observedAt
   const finishedAt = nonNegative(raw.finishedAt) ?? (TERMINAL_TOOL.has(status) ? previous?.finishedAt ?? observedAt : undefined)
   const tool: ContextNativeTool = {
@@ -192,13 +239,20 @@ function observeTool(
     updatedAt: observedAt,
     nativeSessionId,
     ...(kind ? { kind } : {}),
+    ...(serverName ? { serverName } : {}),
+    ...(error ? { error } : {}),
+    ...(fileOp ? { fileOp } : {}),
+    ...(command ? { command } : {}),
     ...(finishedAt !== undefined ? { finishedAt } : {}),
   }
   const index = state.tools.findIndex(item => item.id === id && item.channel === channel)
   if (index >= 0) {
     const old = state.tools[index]
     if (TERMINAL_TOOL.has(old.status)) return state
-    if (old.status === status && old.title === title && old.name === name && old.kind === kind) return state
+    if (old.status === status && old.title === title && old.name === name && old.kind === kind
+      && old.serverName === serverName && old.error === error
+      && JSON.stringify(old.fileOp) === JSON.stringify(fileOp)
+      && JSON.stringify(old.command) === JSON.stringify(command)) return state
     const tools = [...state.tools]
     tools[index] = { ...tool, startedAt: old.startedAt }
     return { ...state, tools }
@@ -226,6 +280,11 @@ function observeSubagents(
     const activityText = raw.activity === undefined ? undefined : textOf(raw.activity, 500)
     const summaryText = raw.summary === undefined ? undefined : textOf(raw.summary, MAX_TEXT)
     const parentId = raw.parentId === undefined ? old?.parentId : textOf(raw.parentId, 256)
+    const role = textOf(raw.role, 120) ?? old?.role
+    const model = textOf(raw.model, 160) ?? old?.model
+    const source = SUBAGENT_SOURCES.includes(raw.source as typeof SUBAGENT_SOURCES[number])
+      ? raw.source as ContextNativeSubagent['source']
+      : old?.source
     const badActivity = (raw.activity !== undefined && !activityText) || (raw.summary !== undefined && !summaryText)
     const badParent = raw.parentId !== undefined && !parentId
     if (!title || badActivity || badParent) continue
@@ -234,6 +293,7 @@ function observeSubagents(
     const finishedAt = nonNegative(raw.finishedAt) ?? (TERMINAL_SUBAGENT.has(status) ? old?.finishedAt ?? observedAt : undefined)
     const row: ContextNativeSubagent = {
       id,
+      ...(source ? { source } : {}),
       title,
       status,
       startedAt,
@@ -241,6 +301,8 @@ function observeSubagents(
       nativeSessionId,
       ...(activityText ? { activity: activityText } : {}),
       ...(summaryText ? { summary: summaryText } : {}),
+      ...(role ? { role } : {}),
+      ...(model ? { model } : {}),
       ...(parentId ? { parentId } : {}),
       ...(finishedAt !== undefined ? { finishedAt } : {}),
     }
@@ -249,6 +311,100 @@ function observeSubagents(
     changed = true
   }
   return changed ? { ...state, subagents } : state
+}
+
+function observeTurnMetrics(
+  state: ContextNativeEvidence, data: Record<string, unknown>, nativeSessionId: string, observedAt: number,
+): ContextNativeEvidence {
+  const turn = integer(data.turn)
+  const durationMs = nonNegative(data.durationMs)
+  const nativeToolCount = integer(data.nativeToolCount)
+  const bridgeToolCount = integer(data.bridgeToolCount)
+  const outcome = data.outcome
+  if (!turn || turn <= 0 || durationMs === undefined || nativeToolCount === undefined || bridgeToolCount === undefined
+    || !TURN_OUTCOMES.includes(outcome as ContextNativeTurnMetrics['outcome'])) return state
+  const ttftMs = nonNegative(data.ttftMs)
+  const toolMs = nonNegative(data.toolMs)
+  const model = textOf(data.model, 160)
+  const effort = textOf(data.effort, 32)
+  const entry: ContextNativeTurnMetrics = {
+    turn,
+    durationMs: Math.trunc(durationMs),
+    nativeToolCount,
+    bridgeToolCount,
+    outcome: outcome as ContextNativeTurnMetrics['outcome'],
+    observedAt,
+    nativeSessionId,
+    ...(ttftMs !== undefined ? { ttftMs: Math.trunc(ttftMs) } : {}),
+    ...(toolMs !== undefined ? { toolMs: Math.trunc(toolMs) } : {}),
+    ...(model ? { model } : {}),
+    ...(effort ? { effort } : {}),
+  }
+  const turnMetrics = [...(state.turnMetrics ?? []), entry].slice(-MAX_TURN_METRICS)
+  return { ...state, turnMetrics }
+}
+
+function observeCompaction(
+  state: ContextNativeEvidence, data: Record<string, unknown>, nativeSessionId: string, observedAt: number,
+): ContextNativeEvidence {
+  const postTokens = integer(data.postTokens)
+  const trigger = data.trigger
+  if (postTokens === undefined || (trigger !== 'manual' && trigger !== 'auto')) return state
+  const preTokens = integer(data.preTokens)
+  const summaryTokens = integer(data.summaryTokens)
+  const size = integer(data.size)
+  const entry: ContextNativeCompaction = {
+    postTokens,
+    trigger,
+    observedAt,
+    nativeSessionId,
+    ...(preTokens !== undefined ? { preTokens } : {}),
+    ...(summaryTokens !== undefined ? { summaryTokens } : {}),
+    ...(size !== undefined && size > 0 ? { size } : {}),
+  }
+  const compactions = [...(state.compactions ?? []), entry].slice(-MAX_COMPACTIONS)
+  return { ...state, compactions }
+}
+
+function observeSwarm(
+  state: ContextNativeEvidence, data: Record<string, unknown>, nativeSessionId: string, observedAt: number,
+): ContextNativeEvidence {
+  const status = data.status
+  if (!SWARM_STATUSES.includes(status as ContextNativeSwarm['status']) || !Array.isArray(data.members) || data.members.length > MAX_SWARM_MEMBERS) {
+    return state
+  }
+  const members: ContextNativeSwarmMember[] = []
+  for (const raw of data.members) {
+    if (!isRecord(raw)) return state
+    const name = textOf(raw.name, 160)
+    const memberState = textOf(raw.state, 40)
+    if (!name || !memberState) return state
+    const model = textOf(raw.model, 160)
+    const role = textOf(raw.role, 120)
+    members.push({ name, state: memberState, ...(model ? { model } : {}), ...(role ? { role } : {}) })
+  }
+  let recentMessages: ContextNativeSwarmMessage[] | undefined
+  if (Array.isArray(data.recentMessages) && data.recentMessages.length <= MAX_SWARM_MESSAGES) {
+    recentMessages = []
+    for (const raw of data.recentMessages) {
+      if (!isRecord(raw)) return state
+      const from = textOf(raw.from, 160)
+      const text = textOf(raw.text, 300)
+      if (!from || !text) return state
+      const at = nonNegative(raw.at)
+      recentMessages.push({ from, text, ...(at !== undefined ? { at } : {}) })
+    }
+  }
+  const title = textOf(data.title, 300)
+  const swarm: ContextNativeSwarm = {
+    status: status as ContextNativeSwarm['status'],
+    members,
+    observedAt,
+    nativeSessionId,
+    ...(title ? { title } : {}),
+    ...(recentMessages ? { recentMessages } : {}),
+  }
+  return { ...state, swarm }
 }
 
 export function applyNativeEvidence(state: ContextNativeEvidence, event: SessionEvent): ContextNativeEvidence {
@@ -298,7 +454,17 @@ export function applyNativeEvidence(state: ContextNativeEvidence, event: Session
       const used = nonNegative(occupancy.used)
       const size = nonNegative(occupancy.size)
       if (!used || used <= 0 || !size || size <= 0 || !nativeSessionId) return state
-      const next: ContextNativeOccupancy = { used, size, observedAt, nativeSessionId, generation: provenance.generation }
+      const model = textOf(occupancy.model, 160)
+      const next: ContextNativeOccupancy = {
+        used,
+        size,
+        observedAt,
+        nativeSessionId,
+        generation: provenance.generation,
+        ...(typeof occupancy.reconciled === 'boolean' ? { reconciled: occupancy.reconciled } : {}),
+        ...(typeof occupancy.postCompact === 'boolean' ? { postCompact: occupancy.postCompact } : {}),
+        ...(model ? { model } : {}),
+      }
       return { ...base, occupancy: next }
     }
     case 'plan': {
@@ -324,6 +490,21 @@ export function applyNativeEvidence(state: ContextNativeEvidence, event: Session
       const entry: ContextNativeDispatch = { command, commandId, observedAt, nativeSessionId }
       const dispatches = [...state.dispatches, entry].slice(-MAX_DISPATCHES)
       return { ...base, dispatches }
+    }
+    case 'turn-metrics': {
+      if (!nativeSessionId) return state
+      const next = observeTurnMetrics(base, data, nativeSessionId, observedAt)
+      return next === base ? state : next
+    }
+    case 'compaction': {
+      if (!nativeSessionId) return state
+      const next = observeCompaction(base, data, nativeSessionId, observedAt)
+      return next === base ? state : next
+    }
+    case 'swarm': {
+      if (!nativeSessionId) return state
+      const next = observeSwarm(base, data, nativeSessionId, observedAt)
+      return next === base ? state : next
     }
     default:
       return state
@@ -357,6 +538,20 @@ const nativeOccupancySchema = z.object({
   observedAt: nonNegativeZ,
   nativeSessionId: z.string(),
   generation: z.number().int().nonnegative().nullable(),
+  reconciled: z.boolean().optional(),
+  postCompact: z.boolean().optional(),
+  model: z.string().optional(),
+}).strict()
+const nativeFileOpSchema = z.object({
+  action: z.enum(['read', 'edit', 'write', 'delete']),
+  path: z.string(),
+  lines: z.number().int().nonnegative().optional(),
+}).strict()
+const nativeToolCommandSchema = z.object({
+  cmd: z.string(),
+  cwd: z.string().optional(),
+  exitCode: z.number().int().optional(),
+  isDaemon: z.boolean().optional(),
 }).strict()
 const nativeToolSchema = z.object({
   id: z.string(),
@@ -365,6 +560,10 @@ const nativeToolSchema = z.object({
   title: z.string(),
   kind: z.string().optional(),
   status: z.string(),
+  serverName: z.string().optional(),
+  error: z.string().optional(),
+  fileOp: nativeFileOpSchema.optional(),
+  command: nativeToolCommandSchema.optional(),
   startedAt: optionalTimeZ,
   finishedAt: optionalTimeZ,
   updatedAt: nonNegativeZ,
@@ -372,14 +571,58 @@ const nativeToolSchema = z.object({
 }).strict()
 const nativeSubagentSchema = z.object({
   id: z.string(),
+  source: z.enum(['acp', 'registry', 'swarm']).optional(),
   title: z.string(),
   status: z.enum(['running', 'done', 'failed', 'canceled', 'interrupted', 'unknown', 'inactive']),
   activity: z.string().optional(),
   summary: z.string().optional(),
+  role: z.string().optional(),
+  model: z.string().optional(),
   parentId: z.string().optional(),
   startedAt: optionalTimeZ,
   updatedAt: optionalTimeZ,
   finishedAt: optionalTimeZ,
+  nativeSessionId: z.string(),
+}).strict()
+const nativeTurnMetricsSchema = z.object({
+  turn: z.number().int().positive(),
+  durationMs: nonNegativeZ,
+  ttftMs: optionalTimeZ,
+  toolMs: optionalTimeZ,
+  nativeToolCount: z.number().int().nonnegative(),
+  bridgeToolCount: z.number().int().nonnegative(),
+  outcome: z.enum(['completed', 'failed', 'cancelled']),
+  model: z.string().optional(),
+  effort: z.string().optional(),
+  observedAt: nonNegativeZ,
+  nativeSessionId: z.string(),
+}).strict()
+const nativeCompactionSchema = z.object({
+  preTokens: z.number().int().nonnegative().optional(),
+  postTokens: z.number().int().nonnegative(),
+  summaryTokens: z.number().int().nonnegative().optional(),
+  size: z.number().int().positive().optional(),
+  trigger: z.enum(['manual', 'auto']),
+  observedAt: nonNegativeZ,
+  nativeSessionId: z.string(),
+}).strict()
+const nativeSwarmMemberSchema = z.object({
+  name: z.string(),
+  model: z.string().optional(),
+  state: z.string(),
+  role: z.string().optional(),
+}).strict()
+const nativeSwarmMessageSchema = z.object({
+  from: z.string(),
+  text: z.string(),
+  at: optionalTimeZ,
+}).strict()
+const nativeSwarmSchema = z.object({
+  title: z.string().optional(),
+  status: z.enum(['active', 'idle', 'completed']),
+  members: z.array(nativeSwarmMemberSchema),
+  recentMessages: z.array(nativeSwarmMessageSchema).optional(),
+  observedAt: nonNegativeZ,
   nativeSessionId: z.string(),
 }).strict()
 const nativeDispatchSchema = z.object({
@@ -412,6 +655,9 @@ export const contextNativeSchema = z.object({
   tools: z.array(nativeToolSchema),
   subagents: z.array(nativeSubagentSchema),
   dispatches: z.array(nativeDispatchSchema),
+  turnMetrics: z.array(nativeTurnMetricsSchema).optional(),
+  compactions: z.array(nativeCompactionSchema).optional(),
+  swarm: nativeSwarmSchema.optional(),
   reset: nativeResetSchema,
 }).strict() as unknown as z.ZodType<ContextNativeEvidence>
 

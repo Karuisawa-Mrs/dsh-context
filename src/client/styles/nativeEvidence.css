@@ -21,3 +21,9 @@
 .lc-native-tools { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
 .lc-native-subagent { display: flex; flex-direction: column; gap: 2px; padding-bottom: 5px; }
 .lc-native-report { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; padding: 6px 8px; border-left: 2px solid var(--dsw-alias-border-l2); max-height: 240px; overflow: auto; }
+.lc-native-bar { height: 5px; border-radius: 3px; background: var(--dsw-alias-border-l2); margin-top: 4px; overflow: hidden; }
+.lc-native-bar-fill { height: 100%; border-radius: 3px; background: var(--dsw-alias-label-primary); transition: width 160ms ease; }
+.lc-native-meta { margin-top: 4px; }
+.lc-native-pill { font-size: 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 4px; padding: 0 4px; color: var(--dsw-alias-label-secondary); }
+.lc-native-details > summary { cursor: pointer; list-style: none; }
+.lc-native-reset { border-left: 2px dashed var(--dsw-alias-border-l2); padding: 4px 8px; color: var(--dsw-alias-label-caption); font-size: 12px; line-height: 1.5; }
